@@ -360,7 +360,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    'يونيهاب طالب',
+                    'UniHub Student',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.displayMedium?.copyWith(
                       fontWeight: FontWeight.w900,

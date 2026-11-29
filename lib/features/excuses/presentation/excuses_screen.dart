@@ -17,9 +17,11 @@ class ExcusesScreen extends ConsumerWidget {
     final excusesAsync = ref.watch(excusesProvider);
     final summaryAsync = ref.watch(portalSummaryProvider);
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('الأعذار الطبية والغيابات')),
+      extendBodyBehindAppBar: false,
+      appBar: AppBar(title: const Text('الأعذار الطبية')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
           final courses = summaryAsync.valueOrNull?.registeredCourses ?? [];
@@ -29,23 +31,20 @@ class ExcusesScreen extends ConsumerWidget {
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: const Text('تقديم عذر جديد'),
+        elevation: 6,
       ),
       body: RefreshIndicator(
+        color: AppColors.primary,
         onRefresh: () async {
           ref.invalidate(excusesProvider);
           await ref.read(excusesProvider.future);
         },
         child: excusesAsync.when(
           loading: () => const DashboardShimmerList(itemCount: 4),
-          error: (err, _) => ListView(
-            children: [
-              const SizedBox(height: 80),
-              AppErrorView(
-                message: err.toString(),
-                onRetry: () => ref.invalidate(excusesProvider),
-              ),
-            ],
-          ),
+          error: (err, _) => ListView(children: [
+            const SizedBox(height: 80),
+            AppErrorView(message: err.toString(), onRetry: () => ref.invalidate(excusesProvider)),
+          ]),
           data: (excuses) {
             if (excuses.isEmpty) {
               return const AppEmptyView(
@@ -56,7 +55,7 @@ class ExcusesScreen extends ConsumerWidget {
             }
 
             return ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
               itemCount: excuses.length,
               separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (_, idx) {
@@ -65,66 +64,93 @@ class ExcusesScreen extends ConsumerWidget {
                 final color = status == 1
                     ? AppColors.secondary
                     : (status == 2 ? AppColors.error : AppColors.warning);
+                final statusLabel = status == 1
+                    ? 'مقبول'
+                    : (status == 2 ? 'مرفوض' : 'قيد المراجعة');
 
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                ex['course_name']?.toString() ?? 'المقرر',
-                                style: theme.textTheme.titleLarge,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                ex['status_text']?.toString() ?? 'قيد المراجعة',
-                                style: TextStyle(
-                                  color: color,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'تاريخ الغياب: ${ex['request_date'] ?? ''} • الدكتور: ${ex['lecturer_name'] ?? ''}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          ex['reason']?.toString() ?? '',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                        if ((ex['lecturer_comment']?.toString() ?? '').isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
+                return Container(
+                  decoration: AppDecorations.card(isDark: isDark),
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
                             child: Text(
-                              'تعليق المراجع: ${ex['lecturer_comment']}',
+                              ex['course_name']?.toString() ?? 'المقرر',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          StatusPill(label: statusLabel, color: color),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Icon(Icons.calendar_today_rounded, size: 13,
+                              color: theme.colorScheme.onSurface.withValues(alpha: 0.5)),
+                          const SizedBox(width: 5),
+                          Text(
+                            ex['request_date']?.toString() ?? '',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          const SizedBox(width: 12),
+                          Icon(Icons.person_rounded, size: 13,
+                              color: theme.colorScheme.onSurface.withValues(alpha: 0.5)),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              ex['lecturer_name']?.toString() ?? '',
                               style: theme.textTheme.bodySmall,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : Colors.black.withValues(alpha: 0.04),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          ex['reason']?.toString() ?? '',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                      if ((ex['lecturer_comment']?.toString() ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: color.withValues(alpha: 0.2)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.comment_rounded, size: 15, color: color),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  ex['lecturer_comment'].toString(),
+                                  style: theme.textTheme.bodySmall?.copyWith(color: color),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
                 );
               },
@@ -189,10 +215,7 @@ class _NewExcuseSheetState extends State<_NewExcuseSheet> {
   }
 
   Future<void> _pickCamera() async {
-    final pic = await ImagePicker().pickImage(
-      source: ImageSource.camera,
-      imageQuality: 85,
-    );
+    final pic = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 85);
     if (pic != null && mounted) {
       setState(() {
         _filePath = pic.path;
@@ -223,12 +246,7 @@ class _NewExcuseSheetState extends State<_NewExcuseSheet> {
       setState(() => _error = 'يرجى كتابة سبب الغياب بوضوح (5 أحرف فأكثر).');
       return;
     }
-
-    setState(() {
-      _submitting = true;
-      _error = null;
-    });
-
+    setState(() { _submitting = true; _error = null; });
     try {
       final msg = await widget.ref.read(studentRepositoryProvider).submitExcuse(
             courseId: _selectedCourse!.courseId,
@@ -246,25 +264,22 @@ class _NewExcuseSheetState extends State<_NewExcuseSheet> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _submitting = false;
-        _error = e.toString();
-      });
+      setState(() { _submitting = false; _error = e.toString(); });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final lecturers = _selectedCourse?.lecturers ?? const [];
 
     return Container(
       decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        color: isDark ? const Color(0xFF121218) : Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      padding: EdgeInsets.fromLTRB(
-          18, 14, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -272,70 +287,82 @@ class _NewExcuseSheetState extends State<_NewExcuseSheet> {
           children: [
             Center(
               child: Container(
-                width: 42,
+                width: 44,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.outline,
+                  color: theme.colorScheme.outline.withValues(alpha: 0.5),
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
             ),
-            const SizedBox(height: 14),
-            Text('تقديم عذر غياب', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [AppColors.primary, AppColors.primaryLight],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.medical_services_rounded,
+                      color: Colors.white, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Text('تقديم عذر غياب', style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                )),
+              ],
+            ),
+            const SizedBox(height: 18),
             if (_error != null) ...[
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
+                  color: AppColors.error.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
                 ),
-                child: Text(_error!,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: AppColors.error)),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_error!, style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error))),
+                  ],
+                ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
             ],
             DropdownButtonFormField<int>(
               initialValue: _selectedCourse?.courseId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'المقرر الدراسي'),
-              items: widget.courses
-                  .map(
-                    (c) => DropdownMenuItem(
-                      value: c.courseId,
-                      child: Text(c.courseName, overflow: TextOverflow.ellipsis),
-                    ),
-                  )
-                  .toList(),
+              decoration: const InputDecoration(labelText: 'المقرر الدراسي', prefixIcon: Icon(Icons.menu_book_rounded)),
+              items: widget.courses.map((c) => DropdownMenuItem(
+                value: c.courseId,
+                child: Text(c.courseName, overflow: TextOverflow.ellipsis),
+              )).toList(),
               onChanged: (cid) {
                 setState(() {
-                  _selectedCourse = widget.courses
-                      .where((c) => c.courseId == cid)
-                      .firstOrNull;
+                  _selectedCourse = widget.courses.where((c) => c.courseId == cid).firstOrNull;
                   _selectedLecturerId = null;
                 });
               },
             ),
             if (lecturers.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               DropdownButtonFormField<int>(
                 initialValue: _selectedLecturerId,
                 isExpanded: true,
-                decoration:
-                    const InputDecoration(labelText: 'أستاذ المقرر (اختياري)'),
-                items: lecturers
-                    .map(
-                      (l) => DropdownMenuItem(
-                        value: (l['lecturer_id'] as num?)?.toInt(),
-                        child: Text(l['name']?.toString() ?? ''),
-                      ),
-                    )
-                    .toList(),
+                decoration: const InputDecoration(labelText: 'أستاذ المقرر (اختياري)', prefixIcon: Icon(Icons.person_rounded)),
+                items: lecturers.map((l) => DropdownMenuItem(
+                  value: (l['lecturer_id'] as num?)?.toInt(),
+                  child: Text(l['name']?.toString() ?? ''),
+                )).toList(),
                 onChanged: (lid) => setState(() => _selectedLecturerId = lid),
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             OutlinedButton.icon(
               onPressed: () async {
                 final picked = await showDatePicker(
@@ -347,71 +374,75 @@ class _NewExcuseSheetState extends State<_NewExcuseSheet> {
                 if (picked != null) setState(() => _selectedDate = picked);
               },
               style: OutlinedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 48),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+                minimumSize: const Size(double.infinity, 52),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               icon: const Icon(Icons.date_range_rounded),
-              label: Text(
-                'تاريخ الغياب: ${DateFormat('yyyy-MM-dd').format(_selectedDate)}',
-              ),
+              label: Text('تاريخ الغياب: ${DateFormat('yyyy-MM-dd').format(_selectedDate)}'),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             TextField(
               controller: _reasonCtrl,
               maxLines: 3,
               decoration: const InputDecoration(
                 labelText: 'سبب الغياب *',
                 hintText: 'اشرح الظرف الطبي أو العذر بالتفصيل...',
+                prefixIcon: Icon(Icons.edit_note_rounded),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _pickCamera,
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 44),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     icon: const Icon(Icons.camera_alt_outlined, size: 18),
                     label: const Text('تصوير التقرير'),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _pickFile,
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 44),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     icon: const Icon(Icons.attach_file_rounded, size: 18),
-                    label: const Text('إرفاق ملف/PDF'),
+                    label: const Text('إرفاق PDF'),
                   ),
                 ),
               ],
             ),
             if (_fileName != null) ...[
-              const SizedBox(height: 8),
-              Text('المرفق: $_fileName', style: theme.textTheme.bodySmall),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.secondary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.secondary.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.file_present_rounded, size: 16, color: AppColors.secondary),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_fileName!, style: theme.textTheme.bodySmall?.copyWith(color: AppColors.secondary))),
+                  ],
+                ),
+              ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             ElevatedButton(
               onPressed: _submitting ? null : _submit,
+              style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 52)),
               child: _submitting
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2.2, color: Colors.white),
-                    )
+                  ? const SizedBox(width: 22, height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
                   : const Text('إرسال العذر للاعتماد'),
             ),
           ],

@@ -4,7 +4,7 @@ class AppConstants {
 
   static const String defaultBaseUrl = 'https://test-unihub-api.vercel.app/api/v1';
   static const String appName = 'UniHub Student';
-  static const String appNameAr = 'يونيهاب طالب';
+  static const String appNameAr = 'UniHub Student';
   static const String appVersion = '1.0.0';
 
   // Storage keys
@@ -33,7 +33,7 @@ class AppConstants {
 
   // Android Notification Channel
   static const String alertChannelId = 'unihub_alerts';
-  static const String alertChannelName = 'تنبيهات وإشعارات يونيهاب';
+  static const String alertChannelName = 'تنبيهات وإشعارات UniHub Student';
   static const String alertChannelDesc =
       'إشعارات المحاضرات، التكاليف، الأعذار، وتنبيهات الدكاترة المباشرة مع الصوت';
 }

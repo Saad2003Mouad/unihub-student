@@ -16,7 +16,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     if (notification != null) {
       await NotificationService.instance.showAlert(
         id: message.hashCode,
-        title: notification.title ?? 'إشعار جديد - يونيهاب',
+        title: notification.title ?? 'إشعار جديد - UniHub Student',
         body: notification.body ?? '',
         payload: message.data['type']?.toString(),
       );

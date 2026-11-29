@@ -31,7 +31,7 @@ class UniHubStudentApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'يونيهاب طالب',
+      title: 'UniHub Student',
       debugShowCheckedModeBanner: false,
       themeMode: settings.themeMode,
       theme: AppTheme.light,

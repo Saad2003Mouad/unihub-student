@@ -9,8 +9,7 @@ class ChangePasswordScreen extends ConsumerStatefulWidget {
   final bool isForced;
 
   @override
-  ConsumerState<ChangePasswordScreen> createState() =>
-      _ChangePasswordScreenState();
+  ConsumerState<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
 }
 
 class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
@@ -32,8 +31,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   bool get _matchesConfirm =>
       _newPass.isNotEmpty && _newPass == _confirmPass;
 
-  bool get _canSubmit =>
-      _hasMinLength && _notDefault && _matchesConfirm && !_loading;
+  bool get _canSubmit => _hasMinLength && _notDefault && _matchesConfirm && !_loading;
 
   @override
   void dispose() {
@@ -48,20 +46,14 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
       return;
     }
     if (!_notDefault) {
-      setState(
-          () => _error = 'لا يمكن إعادة استخدام كلمة المرور الافتراضية.');
+      setState(() => _error = 'لا يمكن إعادة استخدام كلمة المرور الافتراضية.');
       return;
     }
     if (!_matchesConfirm) {
       setState(() => _error = 'كلمتا المرور غير متطابقتين.');
       return;
     }
-
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
+    setState(() { _loading = true; _error = null; });
     try {
       await ref.read(authProvider.notifier).completePasswordChange(
             newPassword: _newPass,
@@ -69,15 +61,11 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             isForcedFlow: widget.isForced,
           );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم تحديث كلمة المرور بنجاح!'),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
-      if (!widget.isForced) {
-        context.pop();
-      }
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('تم تحديث كلمة المرور بنجاح!'),
+        backgroundColor: AppColors.secondary,
+      ));
+      if (!widget.isForced) context.pop();
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString());
@@ -89,6 +77,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final authState = ref.watch(authProvider);
 
     return PopScope(
@@ -96,9 +85,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: !widget.isForced,
-          title: Text(widget.isForced
-              ? 'تعيين كلمة المرور الجديدة'
-              : 'تغيير كلمة المرور'),
+          title: Text(widget.isForced ? 'تعيين كلمة المرور الجديدة' : 'تغيير كلمة المرور'),
           actions: [
             if (widget.isForced)
               IconButton(
@@ -114,39 +101,41 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Security warning banner
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [
-                        AppColors.warning.withValues(alpha: 0.18),
-                        AppColors.primary.withValues(alpha: 0.08),
-                      ],
+                      colors: isDark
+                          ? [AppColors.warning.withValues(alpha: 0.15), AppColors.primary.withValues(alpha: 0.08)]
+                          : [AppColors.warning.withValues(alpha: 0.1), AppColors.primary.withValues(alpha: 0.05)],
                     ),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: AppColors.warning.withValues(alpha: 0.35),
-                    ),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.shield_rounded,
-                          color: AppColors.warning, size: 32),
-                      const SizedBox(width: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(Icons.shield_rounded, color: AppColors.warning, size: 28),
+                      ),
+                      const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.isForced
-                                  ? 'إجراء أمني إلزامي لأول دخول'
-                                  : 'تحديث كلمة مرور الحساب',
-                              style: theme.textTheme.titleMedium,
+                              widget.isForced ? 'إجراء أمني إلزامي' : 'تحديث كلمة مرور الحساب',
+                              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               authState.enforcementMessage ??
-                                  'يرجى تعيين كلمة مرور جديدة خاصة بك (غير الافتراضية) للوصول إلى بوابة الطالب.',
+                                  'يرجى تعيين كلمة مرور جديدة خاصة بك للوصول إلى البوابة.',
                               style: theme.textTheme.bodySmall,
                             ),
                           ],
@@ -155,24 +144,32 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 24),
+
+                // Error message
                 if (_error != null) ...[
                   Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: AppColors.error.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      color: AppColors.error.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
                     ),
-                    child: Text(
-                      _error!,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: AppColors.error),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 18),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(_error!,
+                            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.error))),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                 ],
-                Text('كلمة المرور الجديدة', style: theme.textTheme.labelLarge),
-                const SizedBox(height: 8),
+
+                // New password field
+                Text('كلمة المرور الجديدة', style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 10),
                 TextField(
                   controller: _newPassCtrl,
                   obscureText: _obscure1,
@@ -183,15 +180,15 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     prefixIcon: const Icon(Icons.lock_reset_rounded),
                     suffixIcon: IconButton(
                       onPressed: () => setState(() => _obscure1 = !_obscure1),
-                      icon: Icon(_obscure1
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined),
+                      icon: Icon(_obscure1 ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                     ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                Text('تأكيد كلمة المرور', style: theme.textTheme.labelLarge),
-                const SizedBox(height: 8),
+
+                // Confirm password field
+                Text('تأكيد كلمة المرور', style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 10),
                 TextField(
                   controller: _confirmPassCtrl,
                   obscureText: _obscure2,
@@ -202,52 +199,52 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     prefixIcon: const Icon(Icons.lock_outline_rounded),
                     suffixIcon: IconButton(
                       onPressed: () => setState(() => _obscure2 = !_obscure2),
-                      icon: Icon(_obscure2
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined),
+                      icon: Icon(_obscure2 ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                     ),
                   ),
                 ),
-                const SizedBox(height: 18),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('متطلبات كلمة المرور',
-                            style: theme.textTheme.titleSmall),
-                        const SizedBox(height: 10),
-                        _RuleRow(
-                            label: '8 أحرف أو أرقام على الأقل',
-                            valid: _hasMinLength),
-                        _RuleRow(
-                            label: 'ليست كلمة المرور الافتراضية (1-8 أو 1-9)',
-                            valid: _notDefault),
-                        _RuleRow(
-                            label: 'يفضّل مزج حروف وأرقام لحماية أقوى',
-                            valid: _hasLetterOrDigit,
-                            optional: true),
-                        _RuleRow(
-                            label: 'تطابق كلمة المرور مع التأكيد',
-                            valid: _matchesConfirm),
-                      ],
+                const SizedBox(height: 20),
+
+                // Password requirements
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : Colors.black.withValues(alpha: 0.03),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.07),
                     ),
                   ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.checklist_rounded, size: 18, color: AppColors.primary),
+                          const SizedBox(width: 8),
+                          Text('متطلبات كلمة المرور',
+                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _RuleRow('8 أحرف أو أرقام على الأقل', _hasMinLength),
+                      _RuleRow('ليست كلمة المرور الافتراضية', _notDefault),
+                      _RuleRow('مزج حروف وأرقام (مفضّل)', _hasLetterOrDigit, optional: true),
+                      _RuleRow('تطابق كلمة المرور مع التأكيد', _matchesConfirm),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 28),
+
                 ElevatedButton(
                   onPressed: _canSubmit ? _submit : null,
+                  style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 54)),
                   child: _loading
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.4,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('حفظ كلمة المرور والدخول'),
+                      ? const SizedBox(width: 24, height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                      : const Text('حفظ كلمة المرور والدخول', style: TextStyle(fontSize: 16)),
                 ),
               ],
             ),
@@ -259,33 +256,26 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
 }
 
 class _RuleRow extends StatelessWidget {
-  const _RuleRow({
-    required this.label,
-    required this.valid,
-    this.optional = false,
-  });
-
+  const _RuleRow(this.label, this.valid, {this.optional = false});
   final String label;
   final bool valid;
   final bool optional;
 
   @override
   Widget build(BuildContext context) {
-    final color = valid
-        ? AppColors.secondary
-        : (optional
-            ? Theme.of(context).textTheme.bodySmall?.color
-            : Theme.of(context).textTheme.bodySmall?.color);
+    final color = valid ? AppColors.secondary : (optional ? AppColors.warning : null);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
           Icon(
-            valid ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+            valid
+                ? Icons.check_circle_rounded
+                : (optional ? Icons.radio_button_unchecked : Icons.radio_button_unchecked),
             size: 18,
             color: color,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               label,

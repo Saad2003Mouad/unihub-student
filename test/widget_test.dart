@@ -17,7 +17,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('يونيهاب طالب'), findsOneWidget);
+    expect(find.text('UniHub Student'), findsOneWidget);
     expect(find.text('رقم القيد أو البريد الجامعي'), findsOneWidget);
     expect(find.text('الدخول بدون إنترنت (وضع أوفلاين)'), findsOneWidget);
 

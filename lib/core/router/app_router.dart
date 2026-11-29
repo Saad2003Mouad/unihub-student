@@ -170,7 +170,7 @@ class _SplashScreen extends StatelessWidget {
             ),
             const SizedBox(height: 18),
             Text(
-              'يونيهاب طالب',
+              'UniHub Student',
               style: Theme.of(context).textTheme.headlineMedium,
             ),
             const SizedBox(height: 16),
