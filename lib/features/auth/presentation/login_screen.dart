@@ -73,12 +73,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
     if (_offlineModeChecked) {
       await _submitOffline();
       return;
     }
-
-    if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
 
     setState(() {
@@ -97,7 +96,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (e.isNetworkUnreachable && _cachedOfflineUser != null) {
         setState(() {
           _errorMessage =
-              'تعذر الاتصال بالإنترنت. فعّل خيار "الدخول بدون إنترنت" بالأسفل لتصفح بياناتك المحفوظة فوراً.';
+              'تعذر الاتصال بالإنترنت. فعّل خيار "الدخول بدون إنترنت" بالأسفل وأدخل رقم القيد وكلمة المرور للتحقق وتصفح بياناتك المحفوظة.';
         });
       } else {
         setState(() => _errorMessage = e.message);
@@ -111,6 +110,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _submitOffline() async {
+    // التحقق من كلمة المرور قبل الدخول بدون إنترنت
+    if (_passwordCtrl.text.trim().isEmpty) {
+      setState(() => _errorMessage = 'يرجى إدخال كلمة المرور للتحقق من هويتك.');
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() {
       _loading = true;
@@ -120,6 +124,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     try {
       await ref.read(authProvider.notifier).loginOffline(
             typedIdentifier: _identifierCtrl.text,
+            typedPassword: _passwordCtrl.text,
           );
     } catch (e) {
       if (!mounted) return;
@@ -209,7 +214,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ActionChip(
                   label: const Text('سيرفر تجريبي'),
                   onPressed: () =>
-                      urlCtrl.text = 'https://test-unihub-api.vercel.app/api/v1',
+                      urlCtrl.text = 'https://test-uni-hub-api.vercel.app/api/v1',
                 ),
                 ActionChip(
                   label: const Text('سيرفر محلي (Localhost)'),
@@ -420,54 +425,65 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             prefixIcon: Icon(Icons.badge_outlined),
                           ),
                           validator: (v) {
-                            if (!_offlineModeChecked &&
-                                (v == null || v.trim().isEmpty)) {
+                            if (v == null || v.trim().isEmpty) {
                               return 'يرجى إدخال رقم القيد أو البريد الجامعي';
                             }
                             return null;
                           },
                         ),
-                        if (!_offlineModeChecked) ...[
-                          const SizedBox(height: 16),
-                          Text('كلمة المرور', style: theme.textTheme.labelLarge),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _passwordCtrl,
-                            obscureText: _obscurePassword,
-                            textInputAction: TextInputAction.done,
-                            textDirection: TextDirection.ltr,
-                            onFieldSubmitted: (_) => _submit(),
-                            decoration: InputDecoration(
-                              hintText: '••••••••',
-                              prefixIcon:
-                                  const Icon(Icons.lock_outline_rounded),
-                              suffixIcon: IconButton(
-                                onPressed: () => setState(
-                                    () => _obscurePassword = !_obscurePassword),
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                ),
+                        const SizedBox(height: 16),
+                        Text(
+                          _offlineModeChecked
+                              ? 'كلمة المرور (للتحقق من هويتك)'
+                              : 'كلمة المرور',
+                          style: theme.textTheme.labelLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        TextFormField(
+                          controller: _passwordCtrl,
+                          obscureText: _obscurePassword,
+                          textInputAction: TextInputAction.done,
+                          textDirection: TextDirection.ltr,
+                          onFieldSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
+                            hintText: '••••••••',
+                            prefixIcon:
+                                const Icon(Icons.lock_outline_rounded),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(
+                                  () => _obscurePassword = !_obscurePassword),
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
                               ),
                             ),
-                            validator: (v) {
-                              if (_offlineModeChecked) return null;
-                              if (v == null || v.isEmpty) {
-                                return 'يرجى إدخال كلمة المرور';
-                              }
-                              if (v.length < 4) {
-                                return 'كلمة المرور قصيرة جداً';
-                              }
-                              return null;
-                            },
                           ),
-                        ],
+                          validator: (v) {
+                            if (v == null || v.isEmpty) {
+                              return 'يرجى إدخال كلمة المرور';
+                            }
+                            if (!_offlineModeChecked && v.length < 4) {
+                              return 'كلمة المرور قصيرة جداً';
+                            }
+                            return null;
+                          },
+                        ),
                         const SizedBox(height: 16),
                         // بطاقة خيار الدخول بدون إنترنت بتصميم أنيق فاخر
                         GestureDetector(
-                          onTap: () => setState(() =>
-                              _offlineModeChecked = !_offlineModeChecked),
+                          onTap: () => setState(() {
+                            _offlineModeChecked = !_offlineModeChecked;
+                            if (_offlineModeChecked &&
+                                _identifierCtrl.text.trim().isEmpty &&
+                                _cachedOfflineUser != null) {
+                              _identifierCtrl.text = _cachedOfflineUser!
+                                      .academicNumber
+                                      .isNotEmpty
+                                  ? _cachedOfflineUser!.academicNumber
+                                  : _cachedOfflineUser!.email;
+                            }
+                          }),
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
                             padding: const EdgeInsets.symmetric(
@@ -496,8 +512,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(6),
                                   ),
-                                  onChanged: (v) => setState(() =>
-                                      _offlineModeChecked = v ?? false),
+                                  onChanged: (v) => setState(() {
+                                    _offlineModeChecked = v ?? false;
+                                    if (_offlineModeChecked &&
+                                        _identifierCtrl.text.trim().isEmpty &&
+                                        _cachedOfflineUser != null) {
+                                      _identifierCtrl.text = _cachedOfflineUser!
+                                              .academicNumber
+                                              .isNotEmpty
+                                          ? _cachedOfflineUser!.academicNumber
+                                          : _cachedOfflineUser!.email;
+                                    }
+                                  }),
                                 ),
                                 Expanded(
                                   child: Column(
@@ -517,7 +543,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       ),
                                       Text(
                                         _cachedOfflineUser != null
-                                            ? 'دخول فوري بالبيانات المحفوظة لـ (${_cachedOfflineUser!.fullName})'
+                                            ? 'التحقق بكلمة المرور للحساب المحفوظ (${_cachedOfflineUser!.fullName})'
                                             : 'يتطلب مزامنة أولى بالإنترنت لحفظ بياناتك',
                                         style: theme.textTheme.labelSmall,
                                       ),
@@ -599,7 +625,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 )
                               : Text(
                                   _offlineModeChecked
-                                      ? 'دخول فوري بدون إنترنت'
+                                      ? 'دخول بدون إنترنت'
                                       : 'تسجيل الدخول',
                                   style: TextStyle(
                                     color: _offlineModeChecked

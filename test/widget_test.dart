@@ -23,7 +23,8 @@ void main() {
 
     await tester.tap(find.text('الدخول بدون إنترنت (وضع أوفلاين)'));
     await tester.pump();
-    expect(find.text('دخول فوري بدون إنترنت'), findsOneWidget);
+    expect(find.text('دخول بدون إنترنت'), findsOneWidget);
+    expect(find.text('كلمة المرور (للتحقق من هويتك)'), findsOneWidget);
   });
 
   test('OfflineCacheService stores and retrieves cached student portal data', () async {

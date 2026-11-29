@@ -40,7 +40,12 @@ class ApiClient {
     final prefs = await SharedPreferences.getInstance();
     final custom = prefs.getString(AppConstants.keyServerUrl);
     if (custom != null && custom.trim().isNotEmpty) {
-      _dio.options.baseUrl = _normalizeApiUrl(custom);
+      if (custom.contains('test-unihub-api.vercel.app')) {
+        await prefs.remove(AppConstants.keyServerUrl);
+        _dio.options.baseUrl = AppConstants.defaultBaseUrl;
+      } else {
+        _dio.options.baseUrl = _normalizeApiUrl(custom);
+      }
     }
   }
 

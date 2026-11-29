@@ -47,7 +47,11 @@ class AppSettingsNotifier extends StateNotifier<AppSettingsState> {
     final sound = prefs.getBool(AppConstants.keySoundEnabled) ?? true;
     final vib = prefs.getBool(AppConstants.keyVibrationEnabled) ?? true;
     final bio = prefs.getBool(AppConstants.keyBiometricEnabled) ?? false;
-    final customUrl = prefs.getString(AppConstants.keyServerUrl);
+    final rawCustomUrl = prefs.getString(AppConstants.keyServerUrl);
+    final customUrl = (rawCustomUrl != null &&
+            rawCustomUrl.contains('test-unihub-api.vercel.app'))
+        ? null
+        : rawCustomUrl;
 
     state = AppSettingsState(
       themeMode: themeStr == 'light' ? ThemeMode.light : ThemeMode.dark,

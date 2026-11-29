@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/status_widgets.dart';
+import '../../student/domain/student_models.dart';
 import '../../student/providers/student_providers.dart';
 
 class TimetableScreen extends ConsumerStatefulWidget {
@@ -24,16 +27,19 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
     'السبت',
   ];
 
+  String get _todayArabicName => _arabicWeekDays[DateTime.now().weekday % 7];
+
   @override
   void initState() {
     super.initState();
-    final todayIdx = DateTime.now().weekday % 7;
-    _selectedDay = _arabicWeekDays[todayIdx];
+    _selectedDay = _todayArabicName;
   }
 
   @override
   Widget build(BuildContext context) {
     final timetableAsync = ref.watch(timetableProvider);
+    final summaryAsync = ref.watch(portalSummaryProvider);
+    final todayLectures = summaryAsync.valueOrNull?.todayLectures ?? const <TodayLecture>[];
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -44,6 +50,7 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(timetableProvider);
+          ref.invalidate(portalSummaryProvider);
           await ref.read(timetableProvider.future);
         },
         child: timetableAsync.when(
@@ -190,13 +197,22 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
                                   ),
                                 ],
                                 ...slots.map(
-                                  (slot) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: _TimetableSlotCard(
-                                      slot: slot,
-                                      isDark: isDark,
-                                    ),
-                                  ),
+                                  (slot) {
+                                    final ttId = (slot['timetable_id'] as num?)?.toInt();
+                                    final isToday = dayTitle == _todayArabicName;
+                                    final matchedToday = isToday && ttId != null
+                                        ? todayLectures.where((t) => t.timetableId == ttId).firstOrNull
+                                        : null;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 12),
+                                      child: _TimetableSlotCard(
+                                        slot: slot,
+                                        isDark: isDark,
+                                        isToday: isToday,
+                                        todayLecture: matchedToday,
+                                      ),
+                                    );
+                                  },
                                 ),
                               ],
                             );
@@ -213,9 +229,16 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
 }
 
 class _TimetableSlotCard extends StatelessWidget {
-  const _TimetableSlotCard({required this.slot, required this.isDark});
+  const _TimetableSlotCard({
+    required this.slot,
+    required this.isDark,
+    this.isToday = false,
+    this.todayLecture,
+  });
   final Map<String, dynamic> slot;
   final bool isDark;
+  final bool isToday;
+  final TodayLecture? todayLecture;
 
   @override
   Widget build(BuildContext context) {
@@ -223,13 +246,17 @@ class _TimetableSlotCard extends StatelessWidget {
     final start = _shortTime(slot['start_time']?.toString() ?? '');
     final end = _shortTime(slot['end_time']?.toString() ?? '');
     final type = slot['lecture_type']?.toString() ?? 'نظري';
+    final isAttended = todayLecture?.isAttended == true;
+    final statusCode = todayLecture?.statusCode ?? _inferTimeStatus(start, end);
 
-    final color = type.contains('عملي')
+    final color = isAttended
         ? AppColors.secondary
-        : (type.contains('سريري') ? AppColors.violet : AppColors.primary);
+        : (type.contains('عملي')
+            ? AppColors.secondary
+            : (type.contains('سريري') ? AppColors.violet : AppColors.primary));
 
     return Container(
-      decoration: AppDecorations.card(isDark: isDark),
+      decoration: AppDecorations.card(isDark: isDark, elevated: isToday && statusCode == 1),
       child: IntrinsicHeight(
         child: Row(
           children: [
@@ -311,23 +338,146 @@ class _TimetableSlotCard extends StatelessWidget {
                         const Icon(Icons.person_outline_rounded,
                             size: 15, color: AppColors.darkTextSecondary),
                         const SizedBox(width: 5),
-                        Text(
-                          slot['lecturer_name']?.toString() ?? 'محاضر المقرر',
-                          style: theme.textTheme.bodySmall,
+                        Expanded(
+                          child: Text(
+                            slot['lecturer_name']?.toString() ?? 'محاضر المقرر',
+                            style: theme.textTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        const SizedBox(width: 14),
+                        const SizedBox(width: 10),
                         const Icon(Icons.location_on_outlined,
                             size: 15, color: AppColors.darkTextSecondary),
                         const SizedBox(width: 5),
-                        Text(
-                          [
-                            slot['building_name']?.toString(),
-                            slot['classroom_name']?.toString(),
-                          ].where((s) => s != null && s.isNotEmpty).join(' • '),
-                          style: theme.textTheme.bodySmall,
+                        Flexible(
+                          child: Text(
+                            [
+                              slot['building_name']?.toString(),
+                              slot['classroom_name']?.toString(),
+                            ].where((s) => s != null && s.isNotEmpty).join(' • '),
+                            style: theme.textTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),
+                    if (isToday) ...[
+                      const SizedBox(height: 12),
+                      if (isAttended)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.secondary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppColors.secondary.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.verified_rounded,
+                                  size: 16, color: AppColors.secondary),
+                              SizedBox(width: 6),
+                              Text(
+                                'تم التحضير في هذه المحاضرة اليوم ✓',
+                                style: TextStyle(
+                                  color: AppColors.secondary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (statusCode == 1)
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: () => context.push(
+                              '/qr-scan',
+                              extra: todayLecture ?? _buildFallbackTodayLecture(),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              minimumSize: const Size(double.infinity, 40),
+                              backgroundColor: AppColors.secondary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+                            label: const Text(
+                              'جارية الآن • مسح رمز الـ QR للتحضير',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        )
+                      else if (statusCode == 0)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.05)
+                                : Colors.black.withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.schedule_rounded,
+                                  size: 14, color: AppColors.darkTextSecondary),
+                              const SizedBox(width: 6),
+                              Text(
+                                'تبدأ $start • لم يحن وقت التحضير بعد',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.04)
+                                : Colors.black.withValues(alpha: 0.03),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Center(
+                            child: Text(
+                              'انتهت المحاضرة • المرفقات متاحة فقط',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ),
+                      if (todayLecture != null) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: () => _showSlotAttachments(context, todayLecture!),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon: const Icon(Icons.attach_file_rounded, size: 15),
+                            label: Text(
+                              'مرفقات المحاضرة (${todayLecture!.attachments.length})',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),
@@ -338,5 +488,70 @@ class _TimetableSlotCard extends StatelessWidget {
     );
   }
 
+  int _inferTimeStatus(String start, String end) {
+    if (start.length < 5 || end.length < 5) return 0;
+    final now = DateTime.now();
+    final nowHm = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    if (nowHm.compareTo(start) < 0) return 0;
+    if (nowHm.compareTo(end) > 0) return 2;
+    return 1;
+  }
+
+  TodayLecture _buildFallbackTodayLecture() => TodayLecture(
+        timetableId: (slot['timetable_id'] as num?)?.toInt() ?? 0,
+        courseId: (slot['course_id'] as num?)?.toInt() ?? 0,
+        courseName: slot['course_name']?.toString() ?? '',
+        courseCode: slot['course_code']?.toString() ?? '',
+        lecturerName: slot['lecturer_name']?.toString() ?? 'محاضر المقرر',
+        classroom: slot['classroom_name']?.toString() ?? '',
+        startTime: slot['start_time']?.toString() ?? '',
+        endTime: slot['end_time']?.toString() ?? '',
+        lectureType: slot['lecture_type']?.toString() ?? 'نظري',
+        statusCode: 1,
+        statusText: 'جارية الآن',
+        isAttended: false,
+        hasAnsweredQuestions: false,
+      );
+
   String _shortTime(String s) => s.length >= 5 ? s.substring(0, 5) : s;
+
+  void _showSlotAttachments(BuildContext context, TodayLecture lec) {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'مرفقات: ${lec.courseName}',
+              style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
+            if (lec.attachments.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(child: Text('لا توجد مرفقات مرفوعة لهذه المحاضرة.')),
+              )
+            else
+              ...lec.attachments.map(
+                (att) => ListTile(
+                  leading: const Icon(Icons.insert_drive_file_outlined, color: AppColors.primary),
+                  title: Text(att.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                  onTap: () async {
+                    final uri = Uri.tryParse(att.url);
+                    if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    }
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -49,17 +49,36 @@ class AttendanceScreen extends ConsumerWidget {
               );
             }
 
-            // حساب النسبة الإجمالية
+            // حساب النسبة الإجمالية الدقيقة من الجلسات الفعلية فقط (دون إنقاص المعدل بالمقررات التي لم تبدأ جلساتها)
             double totalRate = 0;
-            if (courses.isNotEmpty) {
-              final sum = courses.fold<double>(
-                  0, (acc, c) => acc + ((c['rate'] as num?)?.toDouble() ?? 0));
-              totalRate = sum / courses.length;
+            int sumSessions = 0;
+            int sumPositive = 0;
+            for (final c in courses) {
+              final s = (c['total_sessions'] as num?)?.toInt() ?? 0;
+              final att = (c['attended'] as num?)?.toInt() ?? 0;
+              final exc = (c['excused'] as num?)?.toInt() ?? 0;
+              sumSessions += s;
+              sumPositive += (att + exc);
+            }
+            if (sumSessions > 0) {
+              totalRate = ((sumPositive / sumSessions) * 100).clamp(0.0, 100.0);
+            } else {
+              final coursesWithSessions = courses.where(
+                (c) => ((c['total_sessions'] as num?)?.toInt() ?? 0) > 0,
+              ).toList();
+              if (coursesWithSessions.isNotEmpty) {
+                final sum = coursesWithSessions.fold<double>(
+                    0, (acc, c) => acc + ((c['rate'] as num?)?.toDouble() ?? 0));
+                totalRate = sum / coursesWithSessions.length;
+              }
             }
 
-            final totalColor = totalRate >= 85
-                ? AppColors.secondary
-                : (totalRate >= 75 ? AppColors.warning : AppColors.error);
+            final hasSessions = sumSessions > 0;
+            final totalColor = !hasSessions
+                ? AppColors.info
+                : (totalRate >= 85
+                    ? AppColors.secondary
+                    : (totalRate >= 75 ? AppColors.warning : AppColors.error));
 
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
@@ -129,11 +148,13 @@ class AttendanceScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              totalRate >= 85
-                                  ? 'سجلك الأكاديمي ممتاز وتجاوزت الحد الأدنى للأمان.'
-                                  : (totalRate >= 75
-                                      ? 'تنبيه: اقتربت نسبة حضورك من حد الإنذار (75%).'
-                                      : 'تحذير حرج: نسبة الحضور تستوجب مراجعة شؤون الطلاب.'),
+                              !hasSessions
+                                  ? 'لم تبدأ جلسات مسجلة حتى الآن؛ ستُحسب النسبة تلقائياً فور انعقاد المحاضرات.'
+                                  : (totalRate >= 85
+                                      ? 'سجلك الأكاديمي ممتاز وتجاوزت الحد الأدنى للأمان.'
+                                      : (totalRate >= 75
+                                          ? 'تنبيه: اقتربت نسبة حضورك من حد الإنذار (75%).'
+                                          : 'تحذير حرج: نسبة الحضور تستوجب مراجعة شؤون الطلاب.')),
                               style: theme.textTheme.bodySmall,
                             ),
                           ],
@@ -234,16 +255,27 @@ class AttendanceScreen extends ConsumerWidget {
                     icon: Icons.history_rounded,
                   ),
                   const SizedBox(height: 12),
-                  ...logs.take(10).map((log) {
-                    final status = log['status']?.toString() ?? 'present';
-                    final color = status == 'present'
+                  ...logs.map((log) {
+                    final rawStatus = log['status'];
+                    final statusStr = rawStatus?.toString().trim().toLowerCase() ?? '0';
+                    final isPresent = rawStatus == 1 ||
+                        statusStr == '1' ||
+                        statusStr == 'present';
+                    final isExcused = rawStatus == 2 ||
+                        statusStr == '2' ||
+                        statusStr == 'excused';
+                    final color = isPresent
                         ? AppColors.secondary
-                        : (status == 'excused'
-                            ? AppColors.warning
-                            : AppColors.error);
-                    final label = status == 'present'
-                        ? 'حاضر'
-                        : (status == 'excused' ? 'بعذر' : 'غائب');
+                        : (isExcused ? AppColors.warning : AppColors.error);
+                    final method = log['method']?.toString() ?? '';
+                    final label = isPresent
+                        ? (method == 'QR' || method == 'يدوي'
+                            ? 'حاضر ($method)'
+                            : 'حاضر')
+                        : (isExcused ? 'بعذر' : 'غائب');
+                    final detailText = log['status_text']?.toString() ??
+                        log['session_topic']?.toString() ??
+                        'محاضرة';
 
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -257,9 +289,9 @@ class AttendanceScreen extends ConsumerWidget {
                               shape: BoxShape.circle,
                             ),
                             child: Icon(
-                              status == 'present'
+                              isPresent
                                   ? Icons.check_circle_rounded
-                                  : (status == 'excused'
+                                  : (isExcused
                                       ? Icons.medical_information_rounded
                                       : Icons.cancel_rounded),
                               color: color,
@@ -273,7 +305,7 @@ class AttendanceScreen extends ConsumerWidget {
                             ),
                           ),
                           subtitle: Text(
-                            '${log['date'] ?? ''} • ${log['session_topic'] ?? 'محاضرة'}',
+                            '${log['date'] ?? ''} • $detailText',
                             style: theme.textTheme.bodySmall,
                           ),
                           trailing: StatusPill(label: label, color: color),

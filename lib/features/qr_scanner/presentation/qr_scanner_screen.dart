@@ -11,7 +11,8 @@ import '../../student/domain/student_models.dart';
 import '../../student/providers/student_providers.dart';
 
 class QrScannerScreen extends ConsumerStatefulWidget {
-  const QrScannerScreen({super.key});
+  const QrScannerScreen({super.key, this.lecture});
+  final TodayLecture? lecture;
 
   @override
   ConsumerState<QrScannerScreen> createState() => _QrScannerScreenState();
@@ -55,6 +56,8 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
     super.dispose();
   }
 
+  String _shortTime(String s) => s.length >= 5 ? s.substring(0, 5) : s;
+
   Future<void> _acquireGps() async {
     setState(() { _gettingLocation = true; _locationError = null; });
     try {
@@ -82,8 +85,18 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
     }
   }
 
+  TodayLecture? get _resolvedLecture {
+    if (widget.lecture != null) return widget.lecture;
+    final list =
+        ref.read(portalSummaryProvider).valueOrNull?.todayLectures ?? const <TodayLecture>[];
+    final live = list.where((l) => l.statusCode == 1).toList();
+    if (live.length == 1) return live.first;
+    return null;
+  }
+
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_submitting || _scanSuccess != null) return;
+    if (_resolvedLecture?.statusCode == 2) return;
     final rawValue = capture.barcodes.firstOrNull?.rawValue?.trim();
     if (rawValue == null || rawValue.isEmpty) return;
     if (_lastScannedCode == rawValue) return;
@@ -111,6 +124,8 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
       await _scannerController.stop();
       ref.invalidate(portalSummaryProvider);
       ref.invalidate(attendanceProvider);
+      ref.invalidate(timetableProvider);
+      ref.invalidate(understandingProvider);
       if (!mounted) return;
 
       await NotificationService.instance.showAlert(
@@ -121,12 +136,17 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
       if (!mounted) return;
       setState(() { _submitting = false; _scanSuccess = result; });
 
-      if (result.interactiveQuestions.isNotEmpty && !result.hasAnsweredQuestions) {
+      final lectureIsEnded = _resolvedLecture?.statusCode == 2;
+      if (!lectureIsEnded &&
+          result.interactiveQuestions.isNotEmpty &&
+          !result.hasAnsweredQuestions) {
         await showInteractiveQuestionsSheet(
           context: context, ref: ref,
           courseName: result.courseName, timetableId: result.timetableId,
           sessionId: result.sessionId, questions: result.interactiveQuestions,
         );
+        ref.invalidate(portalSummaryProvider);
+        ref.invalidate(understandingProvider);
       }
     } catch (e) {
       if (!mounted) return;
@@ -157,10 +177,51 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
 
   @override
   Widget build(BuildContext context) {
+    final activeLec = widget.lecture ??
+        (() {
+          final list = ref.watch(portalSummaryProvider).valueOrNull?.todayLectures ??
+              const <TodayLecture>[];
+          final live = list.where((l) => l.statusCode == 1).toList();
+          return live.length == 1 ? live.first : null;
+        })();
+
+    if (widget.lecture?.statusCode == 2) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('مسح رمز الحضور QR')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_clock_rounded, size: 56, color: AppColors.warning),
+                const SizedBox(height: 16),
+                Text(
+                  'انتهت محاضرة ${widget.lecture!.courseName}',
+                  style: Theme.of(context).textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'لا يمكن مسح رمز الـ QR بعد انتهاء المحاضرة. يمكنك الوصول للمرفقات فقط من بطاقة المحاضرة.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  onPressed: () => context.pop(),
+                  child: const Text('العودة'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     if (_scanSuccess != null) {
       return _buildSuccessPage(_scanSuccess!);
     }
-    return _buildScannerPage();
+    return _buildScannerPage(activeLec);
   }
 
   Widget _buildSuccessPage(QrScanResponse s) {
@@ -251,7 +312,7 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
     );
   }
 
-  Widget _buildScannerPage() {
+  Widget _buildScannerPage(TodayLecture? displayLecture) {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -317,6 +378,108 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
 
           // Corner decorators
           Center(child: _CornerDecorators(submitting: _submitting)),
+
+          // بطاقة معلومات المحاضرة الكاملة أعلى شاشة المسح
+          if (displayLecture != null)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + kToolbarHeight + 8,
+              left: 16,
+              right: 16,
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.78),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.45),
+                    width: 1.1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            displayLecture.lectureType,
+                            style: const TextStyle(
+                              color: AppColors.primaryLight,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        if (displayLecture.courseCode.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            displayLecture.courseCode,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                        const Spacer(),
+                        if (displayLecture.startTime.isNotEmpty)
+                          Text(
+                            '${_shortTime(displayLecture.startTime)} - ${_shortTime(displayLecture.endTime)}',
+                            style: const TextStyle(
+                              color: AppColors.secondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      displayLecture.courseName,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Icon(Icons.person_outline_rounded, size: 14, color: Colors.white70),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            displayLecture.lecturerName,
+                            style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Icon(Icons.location_on_outlined, size: 14, color: Colors.white70),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            displayLecture.classroom,
+                            style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           // Status bar at bottom
           Positioned(

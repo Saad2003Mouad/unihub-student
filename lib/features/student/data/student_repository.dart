@@ -112,15 +112,20 @@ class StudentRepository {
       list = list.map((item) {
         final match = pendingAssignments
             .where((t) =>
-                t.payload['assignment_id'] != null &&
-                t.payload['assignment_id'] == item['id'])
+                (t.payload['assignment_id'] != null &&
+                    t.payload['assignment_id'] == item['id']) ||
+                (t.payload['submission_id'] != null &&
+                    t.payload['submission_id'] == item['submission_id']))
             .firstOrNull;
         if (match == null) return item;
         final copy = Map<String, dynamic>.from(item);
         copy['has_submitted'] = true;
         copy['status'] = 'local_pending';
         copy['my_submission'] = {
+          'submission_id': match.payload['submission_id'] ?? item['submission_id'],
           'submission_channel': 'online',
+          'lecturer_id': match.payload['lecturer_id'],
+          'lecturer_name': match.payload['lecturer_name'],
           'title': match.payload['title'],
           'notes': match.payload['notes'],
           'submitted_at': match.createdAt.substring(0, 16).replaceAll('T', ' '),
@@ -129,6 +134,50 @@ class StudentRepository {
         };
         return copy;
       }).toList();
+
+      final freePending = pendingAssignments
+          .where((t) =>
+              t.payload['assignment_id'] == null &&
+              t.payload['submission_id'] == null)
+          .map((t) => <String, dynamic>{
+                'id': null,
+                'is_free_submission': true,
+                'course_id': t.payload['course_id'],
+                'course_name': t.payload['course_name'] ?? 'مقرر دراسي',
+                'course_code': '',
+                'lecturer_id': t.payload['lecturer_id'],
+                'lecturer_name': t.payload['lecturer_name'] ?? 'أستاذ المقرر',
+                'lecturers': const [],
+                'part': 'تسليم مباشر',
+                'assignment_type': 'direct',
+                'title': t.payload['title'] ?? 'تكليف دراسي',
+                'description':
+                    t.payload['notes'] ?? 'تكليف محفوظ محلياً للمزامنة فور عودة الإنترنت',
+                'week': null,
+                'max_grade': 0,
+                'submission_type': 'online',
+                'is_mandatory': false,
+                'due_date': null,
+                'is_overdue': false,
+                'has_submitted': true,
+                'status': 'local_pending',
+                'my_submission': {
+                  'submission_channel': 'online',
+                  'lecturer_id': t.payload['lecturer_id'],
+                  'lecturer_name': t.payload['lecturer_name'],
+                  'title': t.payload['title'],
+                  'notes': t.payload['notes'],
+                  'submitted_at':
+                      t.createdAt.substring(0, 16).replaceAll('T', ' '),
+                  'is_late': false,
+                  'grade_display': 'بانتظار الإنترنت للمزامنة ⏳',
+                },
+              })
+          .toList();
+
+      if (freePending.isNotEmpty) {
+        list = [...freePending, ...list];
+      }
     }
 
     return list;
@@ -136,7 +185,11 @@ class StudentRepository {
 
   Future<String> submitAssignment({
     required int courseId,
+    String? courseName,
     int? assignmentId,
+    int? submissionId,
+    int? lecturerId,
+    String? lecturerName,
     required String title,
     String? notes,
     required String filePath,
@@ -145,6 +198,8 @@ class StudentRepository {
       final formData = FormData.fromMap({
         'course_id': courseId,
         if (assignmentId != null) 'assignment_id': assignmentId,
+        if (submissionId != null) 'submission_id': submissionId,
+        if (lecturerId != null) 'lecturer_id': lecturerId,
         'title': title,
         if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
         'file': await MultipartFile.fromFile(filePath),
@@ -163,7 +218,11 @@ class StudentRepository {
           type: 'assignment_submit',
           payload: {
             'course_id': courseId,
+            if (courseName != null) 'course_name': courseName,
             if (assignmentId != null) 'assignment_id': assignmentId,
+            if (submissionId != null) 'submission_id': submissionId,
+            if (lecturerId != null) 'lecturer_id': lecturerId,
+            if (lecturerName != null) 'lecturer_name': lecturerName,
             'title': title,
             if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
           },
@@ -206,7 +265,8 @@ class StudentRepository {
             'id': t.id,
             'course_id': t.payload['course_id'],
             'course_name': t.payload['course_name'] ?? 'عذر محفوظ محلياً',
-            'lecturer_name': 'بانتظار الرفع التلقائي',
+            'lecturer_name':
+                t.payload['lecturer_name'] ?? 'بانتظار الرفع التلقائي',
             'request_date': t.payload['request_date'] ?? '',
             'reason': t.payload['reason'] ?? '',
             'response_status': 0,
@@ -222,6 +282,7 @@ class StudentRepository {
     required int courseId,
     String? courseName,
     int? lecturerId,
+    String? lecturerName,
     required String requestDate,
     required String reason,
     String? filePath,
@@ -251,6 +312,7 @@ class StudentRepository {
             'course_id': courseId,
             if (courseName != null) 'course_name': courseName,
             if (lecturerId != null) 'lecturer_id': lecturerId,
+            if (lecturerName != null) 'lecturer_name': lecturerName,
             'request_date': requestDate,
             'reason': reason,
           },

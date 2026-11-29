@@ -192,7 +192,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// الدخول بدون إنترنت عبر البيانات المخزنة مسبقاً على هذا الهاتف.
-  Future<void> loginOffline({String? typedIdentifier}) async {
+  /// يتحقق من كلمة المرور المحفوظة حتى لو لم يوجد إنترنت.
+  Future<void> loginOffline({
+    String? typedIdentifier,
+    required String typedPassword,
+  }) async {
     final backupUser = await _loadBestCachedUser();
     if (backupUser == null) {
       throw const ApiException(
@@ -201,21 +205,41 @@ class AuthNotifier extends StateNotifier<AuthState> {
       );
     }
 
+    // ── 1. التحقق من رقم القيد / البريد الإلكتروني ──────────────────────
     final clean = (typedIdentifier ?? '').trim().toLowerCase();
-    if (clean.isNotEmpty) {
-      final matchesEmail = backupUser.email.trim().toLowerCase() == clean;
-      final matchesAcademic = backupUser.academicNumber.trim().toLowerCase() == clean;
-      final prefs = await SharedPreferences.getInstance();
-      final savedId =
-          (prefs.getString(AppConstants.keyOfflineBackupIdentifier) ?? '').trim().toLowerCase();
-      final matchesSavedId = savedId.isNotEmpty && savedId == clean;
+    if (clean.isEmpty) {
+      throw const ApiException(
+        message: 'يرجى إدخال رقم القيد أو البريد الجامعي للتحقق من هويتك.',
+      );
+    }
 
-      if (!matchesEmail && !matchesAcademic && !matchesSavedId) {
-        throw ApiException(
-          message:
-              'البيانات المحفوظة حالياً تخص رقم القيد (${backupUser.academicNumber}). يمكنك الدخول بدون إنترنت بهذا الحساب أو الاتصال بالإنترنت للدخول بحساب آخر.',
-        );
-      }
+    final matchesEmail = backupUser.email.trim().toLowerCase() == clean;
+    final matchesAcademic = backupUser.academicNumber.trim().toLowerCase() == clean;
+    final prefs = await SharedPreferences.getInstance();
+    final savedId =
+        (prefs.getString(AppConstants.keyOfflineBackupIdentifier) ?? '').trim().toLowerCase();
+    final matchesSavedId = savedId.isNotEmpty && savedId == clean;
+
+    if (!matchesEmail && !matchesAcademic && !matchesSavedId) {
+      throw ApiException(
+        message:
+            'البيانات المحفوظة حالياً تخص رقم القيد (${backupUser.academicNumber}). يمكنك الدخول بدون إنترنت بهذا الحساب أو الاتصال بالإنترنت للدخول بحساب آخر.',
+      );
+    }
+
+    // ── 2. التحقق من كلمة المرور ──────────────────────────────────────────
+    final savedPassword =
+        await _storage.read(key: AppConstants.keySavedPasswordForBio) ?? '';
+    if (savedPassword.isEmpty) {
+      throw const ApiException(
+        message:
+            'لا توجد كلمة مرور محفوظة على هذا الجهاز. يرجى تسجيل الدخول بالإنترنت مرة واحدة لتفعيل الوضع غير المتصل.',
+      );
+    }
+    if (typedPassword.isEmpty || typedPassword != savedPassword) {
+      throw const ApiException(
+        message: 'كلمة المرور غير صحيحة. تأكد من إدخال كلمة المرور الصحيحة للحساب المحفوظ.',
+      );
     }
 
     await _storage.write(
@@ -334,7 +358,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
       await login(identifier: savedId, password: savedPwd, rememberMe: true);
     } on ApiException catch (e) {
       if (e.isNetworkUnreachable && await hasOfflineBackup()) {
-        await loginOffline(typedIdentifier: savedId);
+        // البيومترية تتحقق من الهوية محلياً — الكلمة محفوظة ونمررها للتحقق
+        final savedPwd =
+            await _storage.read(key: AppConstants.keySavedPasswordForBio) ?? '';
+        await loginOffline(
+          typedIdentifier: savedId,
+          typedPassword: savedPwd,
+        );
       } else {
         rethrow;
       }

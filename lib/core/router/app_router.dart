@@ -15,6 +15,7 @@ import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/qa/presentation/qa_evaluations_screen.dart';
 import '../../features/qr_scanner/presentation/qr_scanner_screen.dart';
 import '../../features/study_plan/presentation/study_plan_screen.dart';
+import '../../features/student/domain/student_models.dart';
 import '../../features/timetable/presentation/timetable_screen.dart';
 import '../../features/understanding/presentation/understanding_screen.dart';
 import '../../shared/widgets/main_shell.dart';
@@ -78,7 +79,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/qr-scan',
-        builder: (_, _) => const QrScannerScreen(),
+        builder: (_, state) => QrScannerScreen(
+          lecture: state.extra is TodayLecture ? state.extra as TodayLecture : null,
+        ),
       ),
       GoRoute(
         path: '/attendance',

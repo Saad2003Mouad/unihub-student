@@ -194,9 +194,10 @@ class HomeScreen extends ConsumerWidget {
                     child: _TodayLectureCard(
                       lecture: lec,
                       isDark: isDark,
-                      onScanQr: () => context.push('/qr-scan'),
+                      onScanQr: () => context.push('/qr-scan', extra: lec),
                       onOpenAttachments: () => _showAttachmentsSheet(context, lec),
                       onOpenQuestions: () async {
+                        if (lec.statusCode == 2) return;
                         final ok = await showInteractiveQuestionsSheet(
                           context: context,
                           ref: ref,
@@ -205,7 +206,10 @@ class HomeScreen extends ConsumerWidget {
                           sessionId: lec.sessionId,
                           questions: lec.interactiveQuestions,
                         );
-                        if (ok) ref.invalidate(portalSummaryProvider);
+                        if (ok) {
+                          ref.invalidate(portalSummaryProvider);
+                          ref.invalidate(understandingProvider);
+                        }
                       },
                     ),
                   ),
@@ -691,46 +695,84 @@ class _TodayLectureCard extends StatelessWidget {
   final VoidCallback onOpenAttachments;
   final VoidCallback onOpenQuestions;
 
+  String _shortTime(String raw) => raw.length >= 5 ? raw.substring(0, 5) : raw;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isEnded = lecture.statusCode == 2;
     final isLive = lecture.statusCode == 1 || lecture.statusText == 'ongoing';
+    final isAttended = lecture.isAttended;
     final hasQuestions = lecture.interactiveQuestions.isNotEmpty;
+    final startShort = _shortTime(lecture.startTime);
+    final endShort = _shortTime(lecture.endTime);
+
+    final baseCard = AppDecorations.card(
+      isDark: isDark,
+      elevated: isLive && !isEnded,
+    );
+    final cardDecoration = isAttended
+        ? baseCard.copyWith(
+            border: Border.all(
+              color: AppColors.secondary.withValues(alpha: 0.45),
+              width: 1.4,
+            ),
+          )
+        : baseCard;
 
     return Container(
-      decoration: AppDecorations.card(
-        isDark: isDark,
-        elevated: isLive,
-      ),
+      decoration: cardDecoration,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (isAttended)
+                const StatusPill(
+                  label: 'تم التحضير ✓',
+                  color: AppColors.secondary,
+                  icon: Icons.verified_rounded,
+                ),
               if (isLive)
                 const StatusPill(
                   label: 'الآن مباشر',
                   color: AppColors.secondary,
                   isLive: true,
                 )
+              else if (isEnded)
+                StatusPill(
+                  label: 'انتهت المحاضرة',
+                  color: isDark
+                      ? AppColors.darkTextSecondary
+                      : AppColors.lightTextSecondary,
+                  icon: Icons.event_available_rounded,
+                )
               else
+                const StatusPill(
+                  label: 'مجدولة',
+                  color: AppColors.primary,
+                  icon: Icons.schedule_rounded,
+                ),
+              if (startShort.isNotEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                   decoration: BoxDecoration(
                     color: AppColors.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    '${lecture.startTime} - ${lecture.endTime}',
+                    endShort.isNotEmpty ? '$startShort - $endShort' : startShort,
                     style: const TextStyle(
                       color: AppColors.primary,
-                      fontSize: 11.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
-              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -746,12 +788,12 @@ class _TodayLectureCard extends StatelessWidget {
                   style: theme.textTheme.labelSmall,
                 ),
               ),
-              const Spacer(),
               if (lecture.courseCode.isNotEmpty)
                 Text(
                   lecture.courseCode,
                   style: theme.textTheme.labelSmall?.copyWith(
                     fontWeight: FontWeight.w800,
+                    color: AppColors.primary,
                   ),
                 ),
             ],
@@ -769,73 +811,306 @@ class _TodayLectureCard extends StatelessWidget {
               const Icon(Icons.person_outline_rounded,
                   size: 16, color: AppColors.darkTextSecondary),
               const SizedBox(width: 5),
-              Text(
-                lecture.lecturerName,
-                style: theme.textTheme.bodySmall,
+              Expanded(
+                child: Text(
+                  lecture.lecturerName,
+                  style: theme.textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               const Icon(Icons.location_on_outlined,
                   size: 16, color: AppColors.darkTextSecondary),
               const SizedBox(width: 5),
-              Text(
-                lecture.classroom,
-                style: theme.textTheme.bodySmall,
+              Flexible(
+                child: Text(
+                  lecture.classroom,
+                  style: theme.textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          // أزرار العمليات التفاعلية
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ElevatedButton.icon(
-                onPressed: onScanQr,
-                style: ElevatedButton.styleFrom(
-                  minimumSize: const Size(0, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  backgroundColor: AppColors.primary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+          // منطقة الحالة والعمليات حسب حالة المحاضرة الصارمة
+          if (isEnded) ...[
+            // بعد انتهاء المحاضرة: يمنع مسح QR والإجابة على الأسئلة وتُتاح المرفقات فقط
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: isAttended
+                          ? AppColors.secondary.withValues(alpha: 0.14)
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : Colors.black.withValues(alpha: 0.04)),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isAttended
+                            ? AppColors.secondary.withValues(alpha: 0.35)
+                            : (isDark ? Colors.white12 : AppColors.lightBorder),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          isAttended ? Icons.verified_rounded : Icons.lock_clock_rounded,
+                          size: 16,
+                          color: isAttended
+                              ? AppColors.secondary
+                              : (isDark
+                                  ? AppColors.darkTextSecondary
+                                  : AppColors.lightTextSecondary),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            isAttended
+                                ? 'تم توثيق حضورك • المرفقات متاحة'
+                                : 'انتهت المحاضرة • المرفقات متاحة فقط',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: isAttended
+                                  ? AppColors.secondary
+                                  : (isDark
+                                      ? AppColors.darkTextSecondary
+                                      : AppColors.lightTextSecondary),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                icon: const Icon(Icons.qr_code_scanner_rounded, size: 16),
-                label: const Text('تسجيل حضور QR', style: TextStyle(fontSize: 12)),
-              ),
-              if (hasQuestions)
-                ElevatedButton.icon(
-                  onPressed: onOpenQuestions,
-                  style: ElevatedButton.styleFrom(
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: onOpenAttachments,
+                  style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    backgroundColor: AppColors.violet,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  icon: const Icon(Icons.quiz_rounded, size: 16),
+                  icon: const Icon(Icons.attach_file_rounded, size: 16),
                   label: Text(
-                    'الأسئلة (${lecture.interactiveQuestions.length})',
+                    'المرفقات (${lecture.attachments.length})',
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
-              OutlinedButton.icon(
-                onPressed: onOpenAttachments,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+              ],
+            ),
+          ] else ...[
+            if (!isLive) ...[
+              // مجدولة ولم تبدأ بعد
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.05)
+                            : Colors.black.withValues(alpha: 0.04),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isDark ? Colors.white12 : AppColors.lightBorder,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isAttended ? Icons.verified_rounded : Icons.schedule_rounded,
+                            size: 16,
+                            color: isAttended ? AppColors.secondary : AppColors.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              isAttended
+                                  ? 'تم التحضير مسبقاً ✓'
+                                  : 'تبدأ $startShort • لم يحن وقت التحضير',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: isAttended ? AppColors.secondary : null,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: onOpenAttachments,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.attach_file_rounded, size: 16),
+                    label: Text(
+                      'المرفقات (${lecture.attachments.length})',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              // المحاضرة جارية الآن
+              if (!isAttended)
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: onScanQr,
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 44),
+                      backgroundColor: AppColors.secondary,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                    label: const Text(
+                      'مسح رمز الـ QR لتسجيل حضور هذه المحاضرة',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.secondary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AppColors.secondary.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.check_circle_rounded,
+                          color: AppColors.secondary, size: 18),
+                      SizedBox(width: 8),
+                      Text(
+                        'تم تسجيل حضورك في هذه المحاضرة بنجاح ✓',
+                        style: TextStyle(
+                          color: AppColors.secondary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                icon: const Icon(Icons.attach_file_rounded, size: 16),
-                label: Text(
-                  'المرفقات (${lecture.attachments.length})',
-                  style: const TextStyle(fontSize: 12),
-                ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (hasQuestions) ...[
+                    if (!isAttended)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.04)
+                              : Colors.black.withValues(alpha: 0.04),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isDark ? Colors.white12 : AppColors.lightBorder,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.lock_outline_rounded, size: 14),
+                            const SizedBox(width: 5),
+                            Text(
+                              'الأسئلة (${lecture.interactiveQuestions.length}) بعد مسح QR',
+                              style: theme.textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (!lecture.hasAnsweredQuestions)
+                      ElevatedButton.icon(
+                        onPressed: onOpenQuestions,
+                        style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          backgroundColor: AppColors.violet,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        icon: const Icon(Icons.quiz_rounded, size: 16),
+                        label: Text(
+                          'إجابة الأسئلة التفاعلية (${lecture.interactiveQuestions.length})',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.secondary.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.secondary.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.task_alt_rounded,
+                                size: 15, color: AppColors.secondary),
+                            SizedBox(width: 5),
+                            Text(
+                              'تم توثيق الأسئلة ✓',
+                              style: TextStyle(
+                                color: AppColors.secondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  OutlinedButton.icon(
+                    onPressed: onOpenAttachments,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.attach_file_rounded, size: 16),
+                    label: Text(
+                      'المرفقات (${lecture.attachments.length})',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
               ),
             ],
-          ),
+          ],
         ],
       ),
     );

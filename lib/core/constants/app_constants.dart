@@ -2,7 +2,7 @@
 class AppConstants {
   AppConstants._();
 
-  static const String defaultBaseUrl = 'https://test-unihub-api.vercel.app/api/v1';
+  static const String defaultBaseUrl = 'https://test-uni-hub-api.vercel.app/api/v1';
   static const String appName = 'UniHub Student';
   static const String appNameAr = 'UniHub Student';
   static const String appVersion = '1.0.0';

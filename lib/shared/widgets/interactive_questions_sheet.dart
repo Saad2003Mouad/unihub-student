@@ -78,6 +78,7 @@ class _InteractiveQuestionsSheetState extends State<_InteractiveQuestionsSheet> 
             answers: _answers,
           );
       await widget.ref.read(offlineStatusProvider.notifier).refreshStats();
+      widget.ref.invalidate(understandingProvider);
       if (!mounted) return;
       Navigator.of(context).pop(true);
       ScaffoldMessenger.of(context).showSnackBar(

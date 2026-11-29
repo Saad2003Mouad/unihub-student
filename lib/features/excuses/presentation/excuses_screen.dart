@@ -171,7 +171,7 @@ class ExcusesScreen extends ConsumerWidget {
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _NewExcuseSheet(ref: ref, courses: courses),
+      builder: (_) => _NewExcuseSheet(courses: courses),
     );
 
     if (created == true) {
@@ -181,16 +181,15 @@ class ExcusesScreen extends ConsumerWidget {
   }
 }
 
-class _NewExcuseSheet extends StatefulWidget {
-  const _NewExcuseSheet({required this.ref, required this.courses});
-  final WidgetRef ref;
+class _NewExcuseSheet extends ConsumerStatefulWidget {
+  const _NewExcuseSheet({required this.courses});
   final List<RegisteredCourse> courses;
 
   @override
-  State<_NewExcuseSheet> createState() => _NewExcuseSheetState();
+  ConsumerState<_NewExcuseSheet> createState() => _NewExcuseSheetState();
 }
 
-class _NewExcuseSheetState extends State<_NewExcuseSheet> {
+class _NewExcuseSheetState extends ConsumerState<_NewExcuseSheet> {
   final _reasonCtrl = TextEditingController();
   RegisteredCourse? _selectedCourse;
   int? _selectedLecturerId;
@@ -203,9 +202,29 @@ class _NewExcuseSheetState extends State<_NewExcuseSheet> {
   @override
   void initState() {
     super.initState();
-    if (widget.courses.isNotEmpty) {
-      _selectedCourse = widget.courses.first;
+    _initCourseSelection(widget.courses);
+  }
+
+  void _initCourseSelection(List<RegisteredCourse> courses) {
+    if (_selectedCourse == null && courses.isNotEmpty) {
+      _selectedCourse = courses.first;
+      _selectedLecturerId = _firstLecturerId(_selectedCourse);
     }
+  }
+
+  int? _firstLecturerId(RegisteredCourse? c) {
+    if (c == null || c.lecturers.isEmpty) return null;
+    return (c.lecturers.first['lecturer_id'] as num?)?.toInt();
+  }
+
+  String? _selectedLecturerName(RegisteredCourse? c) {
+    if (c == null || _selectedLecturerId == null) return c?.lecturerName;
+    final found = c.lecturers
+        .where((l) => (l['lecturer_id'] as num?)?.toInt() == _selectedLecturerId)
+        .firstOrNull;
+    return found?['raw_name']?.toString() ??
+        found?['name']?.toString() ??
+        c.lecturerName;
   }
 
   @override
@@ -248,15 +267,16 @@ class _NewExcuseSheetState extends State<_NewExcuseSheet> {
     }
     setState(() { _submitting = true; _error = null; });
     try {
-      final msg = await widget.ref.read(studentRepositoryProvider).submitExcuse(
+      final msg = await ref.read(studentRepositoryProvider).submitExcuse(
             courseId: _selectedCourse!.courseId,
             courseName: _selectedCourse!.courseName,
             lecturerId: _selectedLecturerId,
+            lecturerName: _selectedLecturerName(_selectedCourse),
             requestDate: DateFormat('yyyy-MM-dd').format(_selectedDate),
             reason: _reasonCtrl.text.trim(),
             filePath: _filePath,
           );
-      await widget.ref.read(offlineStatusProvider.notifier).refreshStats();
+      await ref.read(offlineStatusProvider.notifier).refreshStats();
       if (!mounted) return;
       Navigator.pop(context, true);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -272,7 +292,19 @@ class _NewExcuseSheetState extends State<_NewExcuseSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final liveCourses =
+        ref.watch(portalSummaryProvider).valueOrNull?.registeredCourses ??
+            widget.courses;
+    _initCourseSelection(liveCourses);
     final lecturers = _selectedCourse?.lecturers ?? const [];
+    final validLecturerIds = lecturers
+        .map((l) => (l['lecturer_id'] as num?)?.toInt())
+        .whereType<int>()
+        .toList();
+    final dropdownLecturerVal =
+        validLecturerIds.contains(_selectedLecturerId)
+            ? _selectedLecturerId
+            : (validLecturerIds.isNotEmpty ? validLecturerIds.first : null);
 
     return Container(
       decoration: BoxDecoration(
@@ -337,31 +369,64 @@ class _NewExcuseSheetState extends State<_NewExcuseSheet> {
             DropdownButtonFormField<int>(
               initialValue: _selectedCourse?.courseId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'المقرر الدراسي', prefixIcon: Icon(Icons.menu_book_rounded)),
-              items: widget.courses.map((c) => DropdownMenuItem(
+              decoration: const InputDecoration(
+                labelText: 'المقرر الدراسي',
+                prefixIcon: Icon(Icons.menu_book_rounded),
+              ),
+              items: liveCourses.map((c) => DropdownMenuItem(
                 value: c.courseId,
                 child: Text(c.courseName, overflow: TextOverflow.ellipsis),
               )).toList(),
               onChanged: (cid) {
                 setState(() {
-                  _selectedCourse = widget.courses.where((c) => c.courseId == cid).firstOrNull;
-                  _selectedLecturerId = null;
+                  _selectedCourse =
+                      liveCourses.where((c) => c.courseId == cid).firstOrNull;
+                  _selectedLecturerId = _firstLecturerId(_selectedCourse);
                 });
               },
             ),
-            if (lecturers.isNotEmpty) ...[
-              const SizedBox(height: 14),
+            const SizedBox(height: 14),
+            if (lecturers.isNotEmpty)
               DropdownButtonFormField<int>(
-                initialValue: _selectedLecturerId,
+                key: ValueKey('exc_lec_${_selectedCourse?.courseId}'),
+                initialValue: dropdownLecturerVal,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'أستاذ المقرر (اختياري)', prefixIcon: Icon(Icons.person_rounded)),
+                decoration: const InputDecoration(
+                  labelText: 'الدكتور المستلم للعذر',
+                  prefixIcon: Icon(Icons.person_rounded),
+                ),
                 items: lecturers.map((l) => DropdownMenuItem(
                   value: (l['lecturer_id'] as num?)?.toInt(),
-                  child: Text(l['name']?.toString() ?? ''),
+                  child: Text(
+                    l['name']?.toString() ?? 'أستاذ المقرر',
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 )).toList(),
                 onChanged: (lid) => setState(() => _selectedLecturerId = lid),
+              )
+            else if (_selectedCourse != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.person_rounded, size: 18, color: AppColors.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'الدكتور المستلم: ${_selectedCourse!.lecturerName.isNotEmpty ? _selectedCourse!.lecturerName : "أستاذ المقرر (تلقائي)"}',
+                        style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ],
             const SizedBox(height: 14),
             OutlinedButton.icon(
               onPressed: () async {
